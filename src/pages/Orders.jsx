@@ -118,28 +118,6 @@ function captainFirstName(captainOrName) {
   return name.split(/\s+/)[0];
 }
 
-function orderDoneDate(order) {
-  const raw = order.done_at || order.updated_at || order.created_at;
-  if (!raw) return null;
-  const d = new Date(raw);
-  return Number.isNaN(d.getTime()) ? null : d;
-}
-
-function filterDoneOrdersByDate(orders, dateFilter, filterDate) {
-  const now = new Date();
-  const selectedKey = dateKeyFromValue(filterDate) || todayKey();
-  return orders.filter((order) => {
-    if (order.status !== 'done') return false;
-    const d = orderDoneDate(order);
-    if (!d) return false;
-    if (dateFilter === 'all') return true;
-    if (dateFilter === 'day' || dateFilter === 'today') {
-      return dateKeyFromValue(d) === selectedKey;
-    }
-    return (now.getTime() - d.getTime()) <= 7 * 24 * 60 * 60 * 1000;
-  });
-}
-
 function buildOrderToast({ userName, displayIndex, customerName, patch, currentOrder, captains }) {
   const user = userName || 'مستخدم';
   const orderRef = displayIndex ? `الطلب رقم ${displayIndex}` : 'الطلب';
@@ -424,11 +402,11 @@ export default function Orders({ user }) {
     return counts;
   }, [filteredByDate]);
 
-  const captainDoneStats = useMemo(() => {
-    const doneOrders = filterDoneOrdersByDate(orders, dateFilter, filterDate);
+  const captainOrderStats = useMemo(() => {
     const counts = new Map();
-    for (const order of doneOrders) {
+    for (const order of orders) {
       if (!order.captain_id) continue;
+      if ((order.status || 'new') === 'cancelled') continue;
       counts.set(order.captain_id, (counts.get(order.captain_id) || 0) + 1);
     }
     return captains
@@ -438,7 +416,7 @@ export default function Orders({ user }) {
         count: counts.get(captain.id) || 0,
       }))
       .sort((a, b) => b.count - a.count || a.firstName.localeCompare(b.firstName, 'ar'));
-  }, [orders, captains, dateFilter, filterDate]);
+  }, [orders, captains]);
 
   const visibleOrders = useMemo(() => {
     let list = filteredByDate;
@@ -476,7 +454,7 @@ export default function Orders({ user }) {
     setForm({
       customer_name: '',
       customer_phone: '',
-      business_date: todayKey(),
+      business_date: filterDate || todayKey(),
       address_text: '',
       map_link: '',
       delivery_fee: '',
@@ -575,9 +553,23 @@ export default function Orders({ user }) {
         await load();
         notify(`تم تعديل الطلب للعميل ${form.customer_name}`);
       } else {
-        const created = await api.createOrder({ ...payload, business_date: form.business_date });
+        let captain_id = form.captain_id || null;
+        let status = form.status || 'new';
+        if (captain_id && (status === 'new' || !status)) status = 'assigned';
+        const orderDate = form.business_date || filterDate || todayKey();
+        const created = await api.createOrder({
+          ...payload,
+          business_date: orderDate,
+          captain_id,
+          status,
+        });
         closeOrderModal();
-        await load();
+        if (orderDate && orderDate !== filterDate) {
+          setFilterDate(orderDate);
+          setDateFilter('day');
+        } else {
+          await load();
+        }
         notify(`المستخدم ${user?.name || 'مستخدم'} أضاف الطلب للعميل ${created.customer_name}`);
       }
     } catch (err) {
@@ -696,9 +688,9 @@ export default function Orders({ user }) {
           ))}
         </div>
 
-        {canViewCaptainStats && captainDoneStats.length > 0 && (
-          <div className="orders-captain-stats" aria-label="الطلبات المكتملة حسب الكابتن">
-            {captainDoneStats.map((row) => (
+        {canViewCaptainStats && captainOrderStats.length > 0 && (
+          <div className="orders-captain-stats" aria-label="عدد الطلبات حسب الكابتن">
+            {captainOrderStats.map((row) => (
               <div className="orders-captain-stat" key={row.captainId}>
                 <span className="orders-captain-stat__name">{row.firstName}</span>
                 <strong className="orders-captain-stat__count">{row.count}</strong>
@@ -1048,22 +1040,22 @@ export default function Orders({ user }) {
                 </div>
               </div>
 
-              {orderModal.mode === 'edit' && (
-                <div className="form-row mt-2">
-                  <div className="form-group">
-                    <label>الكابتن</label>
-                    <select
-                      value={form.captain_id}
-                      onChange={e => setForm({ ...form, captain_id: e.target.value })}
-                    >
-                      <option value="">بدون تعيين</option>
-                      {captains
-                        .filter(c => Number(c.is_visible) !== 0 || String(c.id) === String(form.captain_id || ''))
-                        .map(c => (
-                          <option key={c.id} value={c.id}>{c.name} ({c.captain_number})</option>
-                        ))}
-                    </select>
-                  </div>
+              <div className="form-row mt-2">
+                <div className="form-group">
+                  <label>الكابتن</label>
+                  <select
+                    value={form.captain_id}
+                    onChange={e => setForm({ ...form, captain_id: e.target.value })}
+                  >
+                    <option value="">بدون تعيين</option>
+                    {captains
+                      .filter(c => Number(c.is_visible) !== 0 || String(c.id) === String(form.captain_id || ''))
+                      .map(c => (
+                        <option key={c.id} value={c.id}>{c.name} ({c.captain_number})</option>
+                      ))}
+                  </select>
+                </div>
+                {orderModal.mode === 'edit' && (
                   <div className="form-group">
                     <label>الحالة</label>
                     <select
@@ -1075,8 +1067,8 @@ export default function Orders({ user }) {
                       ))}
                     </select>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
 
               <div className="modal-actions">
                 <button type="submit" className="btn btn-primary" disabled={saving}>
