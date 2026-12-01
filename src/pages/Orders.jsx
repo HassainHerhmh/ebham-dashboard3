@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, Search, Wifi } from 'lucide-react';
 import { api, mediaUrl } from '../api';
 import { useNotifications } from '../context/NotificationsContext';
-import { hasPermission } from '../utils/permissions';
+import { hasPermission, normalizeRole } from '../utils/permissions';
 
 const STATUS_LABELS = {
   new: 'جديد',
@@ -73,6 +73,31 @@ function formatOrderTime(value) {
   } catch {
     return '';
   }
+}
+
+function formatOrderDateTime(value) {
+  if (!value) return '—';
+  try {
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString('ar-YE', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '—';
+  }
+}
+
+function sameTimestamp(a, b) {
+  if (!a || !b) return false;
+  const left = new Date(a).getTime();
+  const right = new Date(b).getTime();
+  if (Number.isNaN(left) || Number.isNaN(right)) return String(a) === String(b);
+  return Math.abs(left - right) < 1000;
 }
 
 function formatOrderDate(value) {
@@ -264,6 +289,7 @@ function mergeOrdersFromServer(serverOrders, localOrders, savingId, fieldSnapsho
 
 export default function Orders({ user }) {
   const canViewCaptainStats = hasPermission(user, 'user_stats', 'view');
+  const isAdmin = normalizeRole(user?.role) === 'admin';
   const [orders, setOrders] = useState([]);
   const [captains, setCaptains] = useState([]);
   const [stores, setStores] = useState([]);
@@ -758,6 +784,7 @@ export default function Orders({ user }) {
                   <th>وقت الحركة</th>
                   <th>المستخدم</th>
                   <th>الإجراءات</th>
+                  {isAdmin && <th>تاريخ الإضافة / التعديل</th>}
                 </tr>
               </thead>
               <tbody>
@@ -912,6 +939,14 @@ export default function Orders({ user }) {
                         تعديل الطلب
                       </button>
                     </td>
+                    {isAdmin && (
+                      <td className="min-w-[150px] whitespace-nowrap text-xs">
+                        <div>إضافة: {formatOrderDateTime(order.created_at)}</div>
+                        {order.updated_at && !sameTimestamp(order.created_at, order.updated_at) ? (
+                          <div className="text-gray-500 dark:text-gray-400">تعديل: {formatOrderDateTime(order.updated_at)}</div>
+                        ) : null}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
