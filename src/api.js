@@ -10,7 +10,7 @@ function invalidApiResponseError(status) {
   const err = new Error(
     API_ORIGIN
       ? 'استجابة غير صالحة من الخادم'
-      : 'VITE_API_URL غير مضبوط — أضف رابط Hostinger في Vercel ثم Redeploy'
+      : 'VITE_API_URL غير مضبوط — أضف رابط الخادم في إعدادات النشر ثم أعد النشر'
   );
   err.status = status;
   return err;
@@ -306,17 +306,53 @@ export const api = {
     if (payment_type) params.set('payment_type', payment_type);
     return request(`/reports/credit-transfer?${params}`);
   },
-  getAccountStatement: ({ period = 'month', date, from, to, captain_id, store_id, mode, include_opening } = {}) => {
+  getAccountStatement: ({
+    period = 'month',
+    date,
+    from,
+    to,
+    captain_id,
+    store_id,
+    customer_id,
+    customer_name,
+    customer_phone,
+    mode,
+    include_opening,
+  } = {}) => {
     const params = new URLSearchParams({ period });
     if (date) params.set('date', date);
     if (from) params.set('from', from);
     if (to) params.set('to', to);
     if (captain_id) params.set('captain_id', captain_id);
     if (store_id) params.set('store_id', store_id);
+    if (customer_id) params.set('customer_id', customer_id);
+    if (customer_name) params.set('customer_name', customer_name);
+    if (customer_phone) params.set('customer_phone', customer_phone);
     if (mode) params.set('mode', mode);
     if (include_opening === false) params.set('include_opening', 'false');
     return request(`/reports/account-statement?${params}`);
   },
+  searchCreditCustomers: (q = '') =>
+    request(`/reports/credit-customers?q=${encodeURIComponent(q)}`).then(ensureArray),
+  getCustomerVouchers: ({ customer_id, customer_name, customer_phone } = {}) => {
+    const params = new URLSearchParams();
+    if (customer_id) params.set('customer_id', customer_id);
+    if (customer_name) params.set('customer_name', customer_name);
+    if (customer_phone) params.set('customer_phone', customer_phone);
+    const qs = params.toString();
+    return request(`/finance/customer-vouchers${qs ? `?${qs}` : ''}`).then(ensureArray);
+  },
+  createCustomerVoucher: (data) => request('/finance/customer-vouchers', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  }),
+  updateCustomerVoucher: (id, data) => request(`/finance/customer-vouchers/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  }),
+  deleteCustomerVoucher: (id) => request(`/finance/customer-vouchers/${id}`, { method: 'DELETE' }),
   listOrderCustomers: (q = '') => request(`/orders/customers?q=${encodeURIComponent(q)}`).then(ensureArray),
   listCustomers: (q = '') => request(`/customers?q=${encodeURIComponent(q)}`).then(ensureArray),
   updateCustomer: (id, data) => request(`/customers/${id}`, {

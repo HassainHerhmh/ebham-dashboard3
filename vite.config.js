@@ -16,8 +16,8 @@ export default defineConfig({
     strictPort: true,
     open: false,
     proxy: {
-      '/api': 'https://royalblue-loris-417874.hostingersite.com',
-      '/uploads': 'https://royalblue-loris-417874.hostingersite.com'
+      '/api': 'https://ebhem.com',
+      '/uploads': 'https://ebhem.com'
     }
   }
 });

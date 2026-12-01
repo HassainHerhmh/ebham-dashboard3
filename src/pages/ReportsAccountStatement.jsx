@@ -42,17 +42,30 @@ export default function ReportsAccountStatement() {
   const [toDate, setToDate] = useState(todayKey());
   const [captainId, setCaptainId] = useState('');
   const [storeId, setStoreId] = useState('');
+  const [customer, setCustomer] = useState(null);
+  const [customerQuery, setCustomerQuery] = useState('');
+  const [customerResults, setCustomerResults] = useState([]);
+  const [customerSearching, setCustomerSearching] = useState(false);
+  const [showCustomerList, setShowCustomerList] = useState(false);
   const [mode, setMode] = useState('detailed');
   const [includeOpening, setIncludeOpening] = useState(true);
   const [search, setSearch] = useState('');
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [voucherModal, setVoucherModal] = useState('');
+  const [voucherForm, setVoucherForm] = useState({ amount: '', note: '', voucher_date: todayKey() });
+  const [voucherMsg, setVoucherMsg] = useState('');
+  const [voucherSaving, setVoucherSaving] = useState(false);
   const requestIdRef = useRef(0);
+  const customerSearchRef = useRef(0);
 
   const range = getFilterRange(period, date, fromDate, toDate);
   const isStore = entityType === 'store';
-  const selectedId = isStore ? storeId : captainId;
+  const isCustomer = entityType === 'customer';
+  const selectedId = isCustomer
+    ? (customer?.id || customer?.name || '')
+    : (isStore ? storeId : captainId);
 
   useEffect(() => {
     api.getCaptains().then(setCaptains);
@@ -62,10 +75,39 @@ export default function ReportsAccountStatement() {
   useEffect(() => {
     setCaptainId('');
     setStoreId('');
+    setCustomer(null);
+    setCustomerQuery('');
+    setCustomerResults([]);
+    setShowCustomerList(false);
     setReport(null);
     setError('');
     setSearch('');
+    setVoucherModal('');
+    setVoucherMsg('');
   }, [entityType]);
+
+  useEffect(() => {
+    if (!isCustomer) return undefined;
+    const q = customerQuery.trim();
+    const requestId = ++customerSearchRef.current;
+    const timer = setTimeout(() => {
+      setCustomerSearching(true);
+      api.searchCreditCustomers(q)
+        .then((rows) => {
+          if (requestId !== customerSearchRef.current) return;
+          setCustomerResults(rows);
+        })
+        .catch(() => {
+          if (requestId !== customerSearchRef.current) return;
+          setCustomerResults([]);
+        })
+        .finally(() => {
+          if (requestId !== customerSearchRef.current) return;
+          setCustomerSearching(false);
+        });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [customerQuery, isCustomer]);
 
   const handlePeriodChange = (nextPeriod) => {
     if (nextPeriod === 'range' && period !== 'range') {
@@ -95,8 +137,11 @@ export default function ReportsAccountStatement() {
       date,
       from: range.from,
       to: range.to,
-      captain_id: isStore ? undefined : captainId,
+      captain_id: isStore || isCustomer ? undefined : captainId,
       store_id: isStore ? storeId : undefined,
+      customer_id: isCustomer ? customer?.id : undefined,
+      customer_name: isCustomer ? customer?.name : undefined,
+      customer_phone: isCustomer ? customer?.phone : undefined,
       mode,
       include_opening: includeOpening,
     })
@@ -115,7 +160,50 @@ export default function ReportsAccountStatement() {
       });
 
     return undefined;
-  }, [period, date, fromDate, toDate, captainId, storeId, mode, includeOpening, isStore, selectedId, range.from, range.to]);
+  }, [period, date, fromDate, toDate, captainId, storeId, customer, mode, includeOpening, isStore, isCustomer, selectedId, range.from, range.to]);
+
+  const selectCustomer = (row) => {
+    setCustomer(row);
+    setCustomerQuery(row.name);
+    setShowCustomerList(false);
+  };
+
+  const handleSaveCustomerVoucher = async (e) => {
+    e.preventDefault();
+    if (!customer) return;
+    setVoucherSaving(true);
+    setVoucherMsg('');
+    try {
+      await api.createCustomerVoucher({
+        customer_id: customer.id || '',
+        customer_name: customer.name,
+        customer_phone: customer.phone || '',
+        voucher_type: voucherModal,
+        amount: Number(voucherForm.amount),
+        note: voucherForm.note,
+        voucher_date: voucherForm.voucher_date || todayKey(),
+      });
+      setVoucherMsg(voucherModal === 'receipt' ? 'تم إضافة سند القبض' : 'تم إضافة سند الصرف');
+      setVoucherModal('');
+      setVoucherForm({ amount: '', note: '', voucher_date: todayKey() });
+      const data = await api.getAccountStatement({
+        period,
+        date,
+        from: range.from,
+        to: range.to,
+        customer_id: customer.id || '',
+        customer_name: customer.name,
+        customer_phone: customer.phone || '',
+        mode,
+        include_opening: includeOpening,
+      });
+      setReport(data);
+    } catch (err) {
+      setVoucherMsg(err.message || 'تعذر حفظ السند');
+    } finally {
+      setVoucherSaving(false);
+    }
+  };
 
   const rows = (report?.rows || []).filter((row) => {
     const q = search.trim().toLowerCase();
@@ -131,20 +219,30 @@ export default function ReportsAccountStatement() {
   const reportFrom = report?.from || range.from;
   const reportTo = report?.to || range.to;
 
-  const entityLabel = isStore
-    ? (report?.store?.name || '—')
-    : (report?.captain ? `${report.captain.name} (${report.captain.captain_number})` : '—');
+  const entityLabel = isCustomer
+    ? (report?.customer?.name || customer?.name || '—')
+    : isStore
+      ? (report?.store?.name || '—')
+      : (report?.captain ? `${report.captain.name} (${report.captain.captain_number})` : '—');
+
+  const pageTitle = isCustomer ? 'كشف حساب العميل' : isStore ? 'كشف حساب المحل' : 'كشف حساب الكابتن';
+  const pageHint = isCustomer
+    ? 'عملاء الآجل والحوالة: ابحث بالاسم، ثم أضف سند قبض أو صرف'
+    : isStore
+      ? 'حركة مبيعات المحل: فواتير الطلبات والفواتير اليدوية'
+      : 'حركة مالية تفصيلية: طلبات، عمولات، سندات، ورصيد جاري';
+  const emptyHint = isCustomer
+    ? 'ابحث عن العميل بالاسم لعرض كشف الحساب'
+    : isStore
+      ? 'اختر محلاً لعرض كشف الحساب'
+      : 'اختر كابتناً لعرض كشف الحساب';
 
   return (
     <>
       <div className="page-header flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 report-print-hidden">
         <div>
-          <h2>{isStore ? 'كشف حساب المحل' : 'كشف حساب الكابتن'}</h2>
-          <p>
-            {isStore
-              ? 'حركة مبيعات المحل: فواتير الطلبات والفواتير اليدوية'
-              : 'حركة مالية تفصيلية: طلبات، عمولات، سندات، ورصيد جاري'}
-          </p>
+          <h2>{pageTitle}</h2>
+          <p>{pageHint}</p>
         </div>
         <button type="button" className="btn btn-secondary" onClick={() => window.print()}>طباعة</button>
       </div>
@@ -153,7 +251,7 @@ export default function ReportsAccountStatement() {
         <div className="flex bg-gray-100 dark:bg-gray-700 p-1 rounded-lg w-fit">
           <button
             type="button"
-            className={`px-4 py-1.5 rounded-md text-sm font-semibold ${!isStore ? 'bg-white dark:bg-gray-800 shadow' : ''}`}
+            className={`px-4 py-1.5 rounded-md text-sm font-semibold ${!isStore && !isCustomer ? 'bg-white dark:bg-gray-800 shadow' : ''}`}
             onClick={() => setEntityType('captain')}
           >
             كابتن
@@ -164,6 +262,13 @@ export default function ReportsAccountStatement() {
             onClick={() => setEntityType('store')}
           >
             محل
+          </button>
+          <button
+            type="button"
+            className={`px-4 py-1.5 rounded-md text-sm font-semibold ${isCustomer ? 'bg-white dark:bg-gray-800 shadow' : ''}`}
+            onClick={() => setEntityType('customer')}
+          >
+            عميل
           </button>
         </div>
 
@@ -181,7 +286,48 @@ export default function ReportsAccountStatement() {
             ))}
           </div>
           <div className="finance-page-filter flex-wrap">
-            {isStore ? (
+            {isCustomer ? (
+              <div className="relative min-w-[240px] flex-1 max-w-md">
+                <input
+                  type="search"
+                  className="finance-filter-select w-full"
+                  placeholder="ابحث باسم العميل أو رقم الجوال..."
+                  value={customerQuery}
+                  onChange={(e) => {
+                    setCustomerQuery(e.target.value);
+                    setCustomer(null);
+                    setShowCustomerList(true);
+                  }}
+                  onFocus={() => setShowCustomerList(true)}
+                />
+                {showCustomerList && (
+                  <div className="absolute z-20 mt-1 w-full max-h-64 overflow-auto rounded-lg border bg-white dark:bg-gray-800 dark:border-gray-600 shadow-lg">
+                    {customerSearching && (
+                      <p className="px-3 py-2 text-sm text-gray-500">جاري البحث...</p>
+                    )}
+                    {!customerSearching && customerResults.length === 0 && (
+                      <p className="px-3 py-2 text-sm text-gray-500">لا يوجد عملاء آجل أو حوالة مطابقين</p>
+                    )}
+                    {customerResults.map((row) => (
+                      <button
+                        key={`${row.id || row.name}-${row.phone || ''}`}
+                        type="button"
+                        className="w-full text-right px-3 py-2 hover:bg-gray-50 dark:hover:bg-gray-700"
+                        onClick={() => selectCustomer(row)}
+                      >
+                        <span className="block font-semibold">{row.name}</span>
+                        <span className="block text-xs text-gray-500">
+                          {row.phone ? `${row.phone} — ` : ''}
+                          {row.orders_count} طلب
+                          {row.credit_count ? ` · آجل ${row.credit_count}` : ''}
+                          {row.transfer_count ? ` · حوالة ${row.transfer_count}` : ''}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : isStore ? (
               <select
                 className="finance-filter-select"
                 value={storeId}
@@ -223,7 +369,7 @@ export default function ReportsAccountStatement() {
               className={`px-3 py-1.5 rounded-md text-sm font-semibold ${mode === 'detailed' ? 'bg-white dark:bg-gray-800 shadow' : ''}`}
               onClick={() => setMode('detailed')}
             >
-              {isStore ? 'تحليلي (فواتير)' : 'تحليلي (طلبات)'}
+              {isCustomer ? 'تحليلي (طلبات)' : isStore ? 'تحليلي (فواتير)' : 'تحليلي (طلبات)'}
             </button>
             <button
               type="button"
@@ -244,13 +390,40 @@ export default function ReportsAccountStatement() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+          {isCustomer && customer && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setVoucherModal('receipt');
+                  setVoucherForm({ amount: '', note: '', voucher_date: todayKey() });
+                  setVoucherMsg('');
+                }}
+              >
+                + سند قبض
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={() => {
+                  setVoucherModal('disbursement');
+                  setVoucherForm({ amount: '', note: '', voucher_date: todayKey() });
+                  setVoucherMsg('');
+                }}
+              >
+                + سند صرف
+              </button>
+            </div>
+          )}
         </div>
+        {voucherMsg && <p className="text-sm text-green-700 dark:text-green-400">{voucherMsg}</p>}
       </div>
 
       <div className="card report-page">
         <div className="report-print-header">
-          <h3>{isStore ? 'كشف حساب المحل' : 'كشف حساب الكابتن التحليلي'}</h3>
-          <p>{isStore ? 'المحل' : 'الكابتن'}: {entityLabel}</p>
+          <h3>{isCustomer ? 'كشف حساب العميل' : isStore ? 'كشف حساب المحل' : 'كشف حساب الكابتن التحليلي'}</h3>
+          <p>{isCustomer ? 'العميل' : isStore ? 'المحل' : 'الكابتن'}: {entityLabel}{isCustomer && customer?.phone ? ` — ${customer.phone}` : ''}</p>
           <p>
             الفترة: {PERIOD_LABELS[period] || period}
             {' — '}
@@ -263,7 +436,7 @@ export default function ReportsAccountStatement() {
 
         {!selectedId && (
           <p className="text-gray-500 dark:text-gray-400 py-8 text-center">
-            {isStore ? 'اختر محلاً لعرض كشف الحساب' : 'اختر كابتناً لعرض كشف الحساب'}
+            {emptyHint}
           </p>
         )}
 
@@ -360,6 +533,60 @@ export default function ReportsAccountStatement() {
           </>
         )}
       </div>
+
+      {voucherModal && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4 report-print-hidden">
+          <form
+            className="card w-full max-w-md space-y-3"
+            onSubmit={handleSaveCustomerVoucher}
+          >
+            <h3 className="text-lg font-bold">
+              {voucherModal === 'receipt' ? 'سند قبض للعميل' : 'سند صرف للعميل'}
+            </h3>
+            <p className="text-sm text-gray-500">
+              {customer?.name}{customer?.phone ? ` — ${customer.phone}` : ''}
+            </p>
+            <label className="block text-sm font-medium">
+              المبلغ
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                required
+                className="finance-filter-select w-full mt-1"
+                value={voucherForm.amount}
+                onChange={(e) => setVoucherForm((prev) => ({ ...prev, amount: e.target.value }))}
+              />
+            </label>
+            <label className="block text-sm font-medium">
+              التاريخ
+              <input
+                type="date"
+                className="finance-filter-date-input w-full mt-1"
+                value={voucherForm.voucher_date}
+                onChange={(e) => setVoucherForm((prev) => ({ ...prev, voucher_date: e.target.value }))}
+              />
+            </label>
+            <label className="block text-sm font-medium">
+              ملاحظة
+              <input
+                type="text"
+                className="finance-filter-select w-full mt-1"
+                value={voucherForm.note}
+                onChange={(e) => setVoucherForm((prev) => ({ ...prev, note: e.target.value }))}
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" className="btn btn-secondary" onClick={() => setVoucherModal('')}>
+                إلغاء
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={voucherSaving}>
+                {voucherSaving ? 'جاري الحفظ...' : 'حفظ'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </>
   );
 }
