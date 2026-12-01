@@ -84,6 +84,15 @@ export default function ReportsAccountStatement() {
     setSearch('');
     setVoucherModal('');
     setVoucherMsg('');
+    if (entityType === 'customer') {
+      const today = todayKey();
+      const from = new Date();
+      from.setFullYear(from.getFullYear() - 2);
+      const pad = (n) => String(n).padStart(2, '0');
+      setPeriod('range');
+      setFromDate(`${from.getFullYear()}-${pad(from.getMonth() + 1)}-${pad(from.getDate())}`);
+      setToDate(today);
+    }
   }, [entityType]);
 
   useEffect(() => {
@@ -484,7 +493,9 @@ export default function ReportsAccountStatement() {
                 <tbody>
                   {rows.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="text-center text-gray-500 py-8">لا توجد حركات في هذه الفترة</td>
+                      <td colSpan={8} className="text-center text-gray-500 py-8">
+                        لا توجد حركات في هذه الفترة — جرّب توسيع الفترة (شهر أو فترة)
+                      </td>
                     </tr>
                   ) : rows.map((row, idx) => (
                     <tr key={`${row.reference_type}-${row.reference_id}-${idx}`} className={row.is_opening ? 'bg-blue-50/60 dark:bg-blue-900/20 font-semibold' : ''}>
