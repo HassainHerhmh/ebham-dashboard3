@@ -196,8 +196,29 @@ function userPayload(user) {
   return user ? { user_id: user.id, user_name: user.name } : {};
 }
 
-function orderUserLabel(order) {
-  return order?.updated_by_user_name || order?.created_by_user_name || '—';
+function OrderUserCell({ order }) {
+  const createdBy = String(order?.created_by_user_name || '').trim();
+  const updatedBy = String(order?.updated_by_user_name || '').trim();
+  const hasEdit = Boolean(
+    updatedBy && (updatedBy !== createdBy || (order.updated_at && !sameTimestamp(order.created_at, order.updated_at)))
+  );
+
+  if (!createdBy && !updatedBy) return '—';
+
+  return (
+    <div className="text-xs leading-5">
+      <div>
+        <span className="text-gray-500">إضافة: </span>
+        <span className="font-semibold">{createdBy || '—'}</span>
+      </div>
+      {hasEdit ? (
+        <div>
+          <span className="text-gray-500">تعديل: </span>
+          <span className="font-semibold">{updatedBy}</span>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function formatMoney(value) {
@@ -928,7 +949,7 @@ export default function Orders({ user }) {
                         ))}
                       </div>
                     </td>
-                    <td>{orderUserLabel(order)}</td>
+                    <td className="min-w-[130px]"><OrderUserCell order={order} /></td>
                     <td className="min-w-[120px]">
                       <button
                         type="button"
@@ -940,10 +961,16 @@ export default function Orders({ user }) {
                       </button>
                     </td>
                     {isAdmin && (
-                      <td className="min-w-[150px] whitespace-nowrap text-xs">
-                        <div>إضافة: {formatOrderDateTime(order.created_at)}</div>
+                      <td className="min-w-[170px] whitespace-nowrap text-xs">
+                        <div>
+                          إضافة: {formatOrderDateTime(order.created_at)}
+                          {order.created_by_user_name ? ` — ${order.created_by_user_name}` : ''}
+                        </div>
                         {order.updated_at && !sameTimestamp(order.created_at, order.updated_at) ? (
-                          <div className="text-gray-500 dark:text-gray-400">تعديل: {formatOrderDateTime(order.updated_at)}</div>
+                          <div className="text-gray-500 dark:text-gray-400">
+                            تعديل: {formatOrderDateTime(order.updated_at)}
+                            {order.updated_by_user_name ? ` — ${order.updated_by_user_name}` : ''}
+                          </div>
                         ) : null}
                       </td>
                     )}
